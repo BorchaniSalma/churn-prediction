@@ -1,5 +1,11 @@
 '''
-This script is used for testing and logging customer churn prediction.
+Pytest tests (with logging) for the customer churn library.
+
+Every test runs in a temporary working directory, so the images and models
+committed in the repository are never overwritten. Results are logged to
+logs/churn_library.log.
+
+Run with:  pytest
 
 Author: Salma Borchani
 
@@ -9,54 +15,96 @@ Date: 5th September 2023
 # Import necessary libraries
 import os
 import logging
-import churn_library as cl
+from pathlib import Path
+
+import matplotlib
+import pytest
+
+matplotlib.use('Agg')
+
+import churn_library as cl  # noqa: E402  pylint: disable=wrong-import-position
+
+ROOT = Path(__file__).resolve().parent
+DATA_PATH = ROOT / 'data' / 'bank_data.csv'
+
+CAT_COLUMNS = [
+    'Gender',
+    'Education_Level',
+    'Marital_Status',
+    'Income_Category',
+    'Card_Category']
 
 # Configure basic logging settings
+os.makedirs(ROOT / 'logs', exist_ok=True)
 logging.basicConfig(
-    filename='./logs/churn_library.log',
+    filename=ROOT / 'logs' / 'churn_library.log',
     level=logging.INFO,
     filemode='w',
-    format='%(asctime)s - %(name)s - %(levelname)s: %(message)s')
+    format='%(asctime)s - %(name)s - %(levelname)s: %(message)s',
+    force=True)
 
 
-def test_import():
+@pytest.fixture(name='workdir')
+def fixture_workdir(tmp_path, monkeypatch):
+    '''
+    Run the test inside an empty folder that has the output folders
+    churn_library writes to.
+    '''
+    for folder in ('images/eda', 'images/results', 'models'):
+        (tmp_path / folder).mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture(name='raw_df', scope='module')
+def fixture_raw_df():
+    '''
+    The raw bank data
+    '''
+    return cl.import_data(DATA_PATH)
+
+
+@pytest.fixture(name='churn_df')
+def fixture_churn_df(raw_df):
+    '''
+    The raw bank data with the `Churn` target column
+    '''
+    dataframe = raw_df.copy()
+    dataframe['Churn'] = dataframe['Attrition_Flag'].apply(
+        lambda val: 0 if val == "Existing Customer" else 1)
+    return dataframe
+
+
+def test_import(raw_df):
     '''
     Test the import_data() function from the churn_library module
     '''
-    # Test if the CSV file is available
     try:
-        dataframe = cl.import_data("./data/bank_data.csv")
+        assert raw_df.shape[0] > 0
+        assert raw_df.shape[1] > 0
+        assert 'Attrition_Flag' in raw_df.columns
         logging.info("Testing import_data: SUCCESS")
-    except FileNotFoundError as err:
-        logging.error("Testing import_data: The file was not found")
-        raise err
-
-    # Test the structure of the dataframe
-    try:
-        assert dataframe.shape[0] > 0
-        assert dataframe.shape[1] > 0
-        logging.info(
-            'Rows: %d\tColumns: %d',
-            dataframe.shape[0],
-            dataframe.shape[1])
+        logging.info('Rows: %d\tColumns: %d', *raw_df.shape)
     except AssertionError as err:
         logging.error(
             "Testing import_data: The file does not appear to have rows and columns")
         raise err
 
 
-def test_eda():
+def test_import_missing_file():
+    '''
+    import_data() should raise FileNotFoundError for a missing file
+    '''
+    with pytest.raises(FileNotFoundError):
+        cl.import_data(ROOT / 'data' / 'missing.csv')
+    logging.info("Testing import_data with a missing file: SUCCESS")
+
+
+def test_eda(workdir, raw_df):
     '''
     Test the perform_eda() function
     '''
-    bank_df = cl.import_data(pth='./data/bank_data.csv')
-
-    try:
-        # Perform Exploratory Data Analysis (EDA)
-        eda_df = cl.perform_eda(dataframe=bank_df)
-        logging.info("Testing perform_eda: SUCCESS")
-    except Exception as err:
-        logging.error("Testing perform_eda failed - Error type: %s", type(err))
+    eda_df = cl.perform_eda(dataframe=raw_df)
 
     image_files = [
         "churn_distribution.png",
@@ -65,183 +113,89 @@ def test_eda():
         "total_trans_ct_distribution.png",
         "heatmap.png"
     ]
+    try:
+        assert set(eda_df['Churn'].unique()) == {0, 1}
+        assert 'Churn' not in raw_df.columns
+        for image_file in image_files:
+            assert (workdir / 'images' / 'eda' / image_file).is_file()
+        logging.info("Testing perform_eda: SUCCESS")
+    except AssertionError as err:
+        logging.error("Testing perform_eda: missing Churn column or EDA image")
+        raise err
 
-    for image_file in image_files:
-        file_path = f"./images/eda/{image_file}"
-        assert os.path.isfile(file_path) is True
 
-
-def test_encoder_helper():
+def test_encoder_helper(churn_df):
     '''
     Test the encoder_helper() function from the churn_library module
     '''
-    # Load DataFrame
-    dataframe = cl.import_data("./data/bank_data.csv")
-
-    # Create `Churn` feature
-    dataframe['Churn'] = dataframe['Attrition_Flag'].apply(
-        lambda val: 0 if val == "Existing Customer" else 1)
-
-    # Categorical Features
-    cat_columns = [
-        'Gender',
-        'Education_Level',
-        'Marital_Status',
-        'Income_Category',
-        'Card_Category']
-
     try:
         encoded_df = cl.encoder_helper(
-            dataframe=dataframe, category_lst=[], response=None)
-
+            dataframe=churn_df, category_lst=[], response=None)
         # Data should remain the same
-        assert encoded_df.equals(dataframe) is True
-        logging.info(
-            "Testing encoder_helper(data_frame, category_lst=[]): SUCCESS")
-    except AssertionError as err:
-        logging.error(
-            "Testing encoder_helper(data_frame, category_lst=[]): ERROR")
-        raise err
+        assert encoded_df.equals(churn_df)
 
-    try:
         encoded_df = cl.encoder_helper(
-            dataframe=dataframe,
-            category_lst=cat_columns,
-            response=None)
+            dataframe=churn_df, category_lst=CAT_COLUMNS, response=None)
+        # Same columns, categorical values replaced by churn proportions
+        assert encoded_df.columns.equals(churn_df.columns)
+        assert not encoded_df.equals(churn_df)
 
-        # Column names should remain the same
-        assert encoded_df.columns.equals(dataframe.columns) is True
-
-        # Data should be different
-        assert encoded_df.equals(dataframe) is False
-        logging.info(
-            "Testing encoder_helper: SUCCESS")
-    except AssertionError as err:
-        logging.error(
-            "Testing encoder_helper: ERROR")
-        raise err
-
-    try:
         encoded_df = cl.encoder_helper(
-            dataframe=dataframe,
-            category_lst=cat_columns,
-            response='Churn')
-
-        # Columns names should be different
-        assert encoded_df.columns.equals(dataframe.columns) is False
-
-        # Data should be different
-        assert encoded_df.equals(dataframe) is False
-
-        # Number of columns in encoded_df should be the sum of columns in
-        # dataframe and the newly created columns from cat_columns
-        assert len(
-            encoded_df.columns) == len(
-            dataframe.columns) + len(cat_columns)
-        logging.info(
-            "Testing encoder_helper with response='Churn': SUCCESS")
+            dataframe=churn_df, category_lst=CAT_COLUMNS, response='Churn')
+        # One new `<category>_Churn` column per categorical feature
+        assert len(encoded_df.columns) == len(churn_df.columns) + len(CAT_COLUMNS)
+        for category in CAT_COLUMNS:
+            assert encoded_df[category + '_Churn'].between(0, 1).all()
+        logging.info("Testing encoder_helper: SUCCESS")
     except AssertionError as err:
-        logging.error(
-            "Testing encoder_helper with response='Churn': ERROR")
+        logging.error("Testing encoder_helper: ERROR")
         raise err
 
 
-def test_perform_feature_engineering():
+def test_perform_feature_engineering(churn_df):
     '''
     Test perform_feature_engineering()
     '''
-    two_test_level = False
-
+    x_train, x_test, y_train, y_test = cl.perform_feature_engineering(
+        churn_df, response='Churn')
     try:
-        dataframe = cl.import_data(pth='./data/bank_data.csv')
-        x_train, x_test, y_train, y_test = cl.perform_feature_engineering(
-            dataframe)
-        logging.info("Testing perform_feature_engineering: SUCCESS")
-    except Exception as err:
+        assert x_train.shape[1] == x_test.shape[1] == 19
+        assert len(x_train) == len(y_train)
+        assert len(x_test) == len(y_test)
+        assert len(x_train) + len(x_test) == len(churn_df)
+        assert len(x_test) == pytest.approx(0.3 * len(churn_df), abs=1)
+        logging.info(
+            "Testing perform_feature_engineering: SUCCESS, shapes %s %s",
+            x_train.shape,
+            x_test.shape)
+    except AssertionError as err:
         logging.error(
-            "Testing perform_feature_engineering failed - Error type: %s",
-            type(err))
-
-    if two_test_level:
-        try:
-            assert x_train.shape[0] > 0
-            assert x_train.shape[1] > 0
-            assert x_test.shape[0] > 0
-            assert x_test.shape[1] > 0
-            assert y_train.shape[0] > 0
-            assert y_test.shape[0] > 0
-            logging.info(
-                "perform_feature_engineering returned Train and Test sets of shape %s %s",
-                x_train.shape,
-                x_test.shape)
-        except AssertionError:
-            logging.error(
-                "The returned train datasets do not have rows and columns")
+            "Testing perform_feature_engineering: unexpected train/test shapes")
+        raise err
 
 
-def test_train_models():
+def test_train_models(workdir, churn_df):
     '''
-    Test train_models() function from the churn_library module
+    Test train_models() function from the churn_library module.
+    A small grid keeps the test fast; the default grid is used in production.
     '''
-    # Load the DataFrame
-    dataframe = cl.import_data("./data/bank_data.csv")
+    x_train, x_test, y_train, y_test = cl.perform_feature_engineering(
+        churn_df, response='Churn')
+    cl.train_models(x_train, x_test, y_train, y_test,
+                    param_grid={'n_estimators': [20], 'max_depth': [5]})
 
-    # Churn feature
-    dataframe['Churn'] = dataframe['Attrition_Flag'].apply(
-        lambda val: 0 if val == "Existing Customer" else 1)
-
-    # Feature engineering
-    (x_train, x_test, y_train, y_test) = cl.perform_feature_engineering(
-        dataframe=dataframe, response='Churn')
-
-    # Assert if `logistic_model.pkl` file is present
+    expected_files = [
+        'models/logistic_model.pkl',
+        'models/rfc_model.pkl',
+        'images/results/roc_curve_result.png',
+        'images/results/rf_results.png',
+        'images/results/logistic_results.png',
+        'images/results/feature_importances.png',
+    ]
     try:
-        cl.train_models(x_train, x_test, y_train, y_test)
-        assert os.path.isfile("./models/logistic_model.pkl") is True
+        for file_name in expected_files:
+            assert (workdir / file_name).is_file(), file_name
+        logging.info("Testing train_models: SUCCESS")
     except AssertionError as err:
-        logging.error("No such file on disk")
+        logging.error("Testing train_models: No such file on disk: %s", err)
         raise err
-
-    # Assert if `rfc_model.pkl` file is present
-    try:
-        assert os.path.isfile("./models/rfc_model.pkl") is True
-    except AssertionError as err:
-        logging.error("No such file on disk")
-        raise err
-
-    # Assert if `roc_curve_result.png` file is present
-    try:
-        assert os.path.isfile('./images/results/roc_curve_result.png') is True
-    except AssertionError as err:
-        logging.error("No such file on disk")
-        raise err
-
-    # Assert if `rfc_results.png` file is present
-    try:
-        assert os.path.isfile('./images/results/rf_results.png') is True
-    except AssertionError as err:
-        logging.error("No such file on disk")
-        raise err
-
-    # Assert if `logistic_results.png` file is present
-    try:
-        assert os.path.isfile('./images/results/logistic_results.png') is True
-    except AssertionError as err:
-        logging.error("No such file on disk")
-        raise err
-
-    # Assert if `feature_importances.png` file is present
-    try:
-        assert os.path.isfile(
-            './images/results/feature_importances.png') is True
-    except AssertionError as err:
-        logging.error("No such file on disk")
-        raise err
-
-
-if __name__ == "__main__":
-    test_import()
-    test_eda()
-    test_encoder_helper()
-    test_perform_feature_engineering()
-    test_train_models()
