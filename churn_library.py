@@ -16,7 +16,7 @@ import matplotlib.pyplot as plt
 from sklearn.model_selection import GridSearchCV, train_test_split
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import plot_roc_curve, classification_report
+from sklearn.metrics import RocCurveDisplay, classification_report
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
 
 
@@ -69,7 +69,7 @@ def perform_eda(dataframe):
 
     # Heatmap
     plt.figure(figsize=(20, 10))
-    sns.heatmap(eda_df.corr(), annot=False, cmap='Dark2_r', linewidths=2)
+    sns.heatmap(eda_df.corr(numeric_only=True), annot=False, cmap='Dark2_r', linewidths=2)
     plt.savefig(fname='./images/eda/heatmap.png')
 
     # Return dataframe
@@ -93,7 +93,7 @@ def encoder_helper(dataframe, category_lst, response):
 
     for category in category_lst:
         column_lst = []
-        column_groups = dataframe.groupby(category).mean()['Churn']
+        column_groups = dataframe.groupby(category)['Churn'].mean()
 
         for val in dataframe[category]:
             column_lst.append(column_groups.loc[val])
@@ -269,7 +269,7 @@ def feature_importance_plot(model, features, output_pth):
     plt.savefig(fname=output_pth + 'feature_importances.png')
 
 
-def train_models(x_train, x_test, y_train, y_test):
+def train_models(x_train, x_test, y_train, y_test, param_grid=None):
     '''
     Train, store model results: images + scores, and store models
     input:
@@ -277,6 +277,8 @@ def train_models(x_train, x_test, y_train, y_test):
               x_test: x testing data
               y_train: y training data
               y_test: y testing data
+              param_grid: grid for the random forest search
+                          (default: the grid used for the saved model)
     output:
               None
     '''
@@ -287,10 +289,12 @@ def train_models(x_train, x_test, y_train, y_test):
     lrc = LogisticRegression(solver='lbfgs', max_iter=3000)
 
     # Parameters for Grid Search
-    param_grid = {'n_estimators': [200, 500],
-                  'max_features': ['auto', 'sqrt'],
-                  'max_depth': [4, 5, 100],
-                  'criterion': ['gini', 'entropy']}
+    # ('auto' was an alias of 'sqrt' for classifiers and is no longer accepted)
+    if param_grid is None:
+        param_grid = {'n_estimators': [200, 500],
+                      'max_features': ['sqrt'],
+                      'max_depth': [4, 5, 100],
+                      'criterion': ['gini', 'entropy']}
 
     # Grid Search and fit for RandomForestClassifier
     cv_rfc = GridSearchCV(estimator=rfc, param_grid=param_grid, cv=5)
@@ -314,14 +318,13 @@ def train_models(x_train, x_test, y_train, y_test):
     # Compute ROC curve
     plt.figure(figsize=(15, 8))
     axis = plt.gca()
-    print(plot_roc_curve(lrc, x_test, y_test, ax=axis, alpha=0.8))
-    print(
-        plot_roc_curve(
-            cv_rfc.best_estimator_,
-            x_test,
-            y_test,
-            ax=axis,
-            alpha=0.8))
+    RocCurveDisplay.from_estimator(lrc, x_test, y_test, ax=axis, alpha=0.8)
+    RocCurveDisplay.from_estimator(
+        cv_rfc.best_estimator_,
+        x_test,
+        y_test,
+        ax=axis,
+        alpha=0.8)
     plt.savefig(fname='./images/results/roc_curve_result.png')
     # plt.show()
 
