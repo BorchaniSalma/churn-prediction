@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Virtual environments and secrets
+.venv/
+venv/
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Test logs
+logs/
+*.log
+
+# IDEs, OS and Udacity workspace files
+.idea/
+.vscode/
+.DS_Store
+.workspace-config.json
+.student_bashrc
+.tempfile
