@@ -1,73 +1,103 @@
 # Predict Customer Churn
 
-- Project **Predict Customer Churn** of ML DevOps Engineer Nanodegree Udacity
+[![tests](https://github.com/BorchaniSalma/churn-prediction/actions/workflows/tests.yml/badge.svg)](https://github.com/BorchaniSalma/churn-prediction/actions/workflows/tests.yml)
+![Python 3.11](https://img.shields.io/badge/python-3.11-blue)
+![pylint 9.8/10](https://img.shields.io/badge/pylint-9.8%2F10-brightgreen)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-## Project Description
-Our main task in this prpject is to write clean and organized code that follows the best coding practices. What we're trying to do in this project is predict when customers might stop using a bank's services, like when they close their accounts or switch to another bank.
+This project predicts which credit-card customers of a bank are likely to churn (close their account). It is a refactor of an exploratory notebook into a tested, logged and lint-clean Python library.
 
-Here's what we're doing in simple terms:
+I built it for the **Predict Customer Churn** project of Udacity's Machine Learning DevOps Engineer Nanodegree. The focus is clean-code practice: PEP 8, pylint, modular functions, logging and tests.
 
-**Explore the Data:** We start by looking at the information we have in our dataset, which is like a big collection of data. We want to understand it better before doing anything else.
+## Architecture
 
-**Prepare the Data:** To make our predictions work well, we need to get the data in good shape. We organize and change it a bit to create 19 different pieces of information that our prediction tools can use.
+```mermaid
+flowchart LR
+    csv[(data/bank_data.csv<br/>10,127 customers)] --> imp[import_data]
+    imp --> eda[perform_eda]
+    eda -->|images/eda/*.png| edaimg[EDA plots]
+    eda --> fe["perform_feature_engineering<br/>encoder_helper: churn rate per category<br/>70/30 split, 19 features"]
+    fe --> train[train_models]
+    train --> rf["Random forest<br/>GridSearchCV, 5-fold"]
+    train --> lr[Logistic regression]
+    rf & lr --> out["models/*.pkl<br/>images/results/*.png"]
+```
 
-**Train the Models:** We're using two different methods to make predictions, like using two different types of tools. One is called "sklearn random forest," and the other is "logistic regression." We're testing both to see which one works better.
+## Features
 
-**Figure out Important Information:** We want to know which things are the most important for making predictions. We use a tool called the SHAP library to help us see which things have the biggest impact.
+- **EDA:** plots of the churn and customer-age distributions, marital status, total transaction count, and a correlation heatmap, saved to `images/eda/`.
+- **Feature engineering:** target encoding of the 5 categorical columns (gender, education, marital status, income, card category) as their churn rate, giving 19 model features.
+- **Models:** a random forest tuned with `GridSearchCV` (number of trees, depth, criterion) and a logistic-regression baseline. Both are saved with `joblib`.
+- **Evaluation:** classification reports, ROC curves and random-forest feature importances, saved as images.
+- **Tests and logging:** pytest tests for every library function, logged to `logs/churn_library.log`. Each test runs in a temporary folder, so the committed results are never overwritten.
+- **CI:** GitHub Actions runs pylint (fails under 9/10) and pytest on every push and pull request.
 
-**Save the Best Models:** Once we figure out the best way to make predictions, we save those methods along with how well they work. This way, we can use them again later.
+## Tech stack
 
-Also, we've made sure our code follows the rules for good coding. We formatted our code to meet the PEP8 standard, and it got a high score of over 9.4 for clean code from the pylint module. This shows that our code is well-organized and easy to read.
-## Files and data description
+Python 3.11 · pandas · scikit-learn · matplotlib / seaborn · joblib · pytest · pylint · GitHub Actions
 
-**Folders**
+## Results
 
-**Data:** Contains the dataset in CSV format.
-images
-eda: Contains the output of data exploration.
-results: Stores testing results.
-**models:** Contains saved models in .pkl format.
-**logs:** Holds logs generated during the testing of the churn_library.py file.
+These are the results of the committed run, on 3,039 test customers (496 of them churned):
 
-**Project Files**
+| Model | Test accuracy | Churn precision | Churn recall | Churn F1 | ROC AUC |
+|---|---|---|---|---|---|
+| Random forest | 0.96 | 0.93 | 0.80 | 0.86 | 0.99 |
+| Logistic regression | 0.88 | 0.71 | 0.45 | 0.55 | 0.89 |
 
-**churn_library.py:** This is a Python script file.
-**churn_notebook.ipnyb:** This is a Jupyter Notebook file.
-**requirements.txt:** This file lists the required dependencies for the project.
+**ROC curves**
 
-**Pytest Files**
-**test_churn_script_logging_and_tests.py:** This file contains unit tests and configuration files for testing.
- 
+![ROC curves](images/results/roc_curve_result.png)
 
-## Running Files
-To successfully run the project, ensure you have Python 3.8 installed, along with the necessary Python packages as specified in the requirements.txt file.
-To initiate the project, execute the script python churn_library.py from the project's root folder.
+**Random forest feature importance:** the total transaction amount and the total transaction count are the strongest predictors of churn.
 
-The functionality of the project script, churn_library.py, has been thoroughly tested using the pytest Python package.
+![Feature importance](images/results/feature_importances.png)
 
-Certainly, here's a shorter version of the testing and logging instructions in a single block:
+The full classification reports are in [`images/results/rf_results.png`](images/results/rf_results.png) and [`images/results/logistic_results.png`](images/results/logistic_results.png). The EDA plots are in [`images/eda/`](images/eda/).
 
+## How to run
 
-To test and log the results of each function, follow these steps:
+```bash
+git clone https://github.com/BorchaniSalma/churn-prediction.git
+cd churn-prediction
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 
-1. Open your terminal or command prompt.
+python churn_library.py     # EDA, training and evaluation; writes images/ and models/
+pytest                      # tests; the log is written to logs/churn_library.log
+pylint churn_library.py churn_script_logging_and_tests.py
+```
 
-2. Navigate to the project directory:
+The full grid search in `churn_library.py` takes a few minutes. The tests use a small grid, so they finish in seconds.
 
+The committed `models/*.pkl` files were saved with an older scikit-learn version. Run `python churn_library.py` to recreate them with the pinned versions. The notebook (`churn_notebook.ipynb`) also needs `shap`.
 
-3. Launch IPython and run the script:
+## Project structure
 
-   ipython  churn_script_logging_and_tests_solution.p
- 
+```
+├── churn_library.py                    # the library: EDA, features, training, reports
+├── churn_script_logging_and_tests.py   # pytest tests with logging
+├── churn_notebook.ipynb                # original exploratory notebook
+├── Guide.ipynb                         # Udacity project guide
+├── data/bank_data.csv
+├── images/
+│   ├── eda/                            # EDA plots
+│   └── results/                        # ROC curves, reports, feature importance
+├── models/                             # rfc_model.pkl, logistic_model.pkl
+├── requirements.txt
+└── .github/workflows/tests.yml
+```
 
-   This executes the script and logs the results to a `.log` file.
+## What I'd do next
 
-4. View the log file:
+- Replace the hand-written target encoding with a scikit-learn `Pipeline` that is fitted on the training split only. The churn rates are currently computed on the full dataset before the split, so some test information leaks into training.
+- Tune the classification threshold for churn recall, which matters more than accuracy for a retention campaign.
+- Add SHAP explanations to the library (they are currently only in the notebook).
 
-   After running the script, check the `output.log` file in the same directory for test results and logged information
-   
-Use the log file to verify function correctness and diagnose issues.
+## Credits
 
+This is a project of Udacity's **Machine Learning DevOps Engineer** Nanodegree. Udacity provided the notebook, the project guide and the dataset.
 
+## License
 
-
+[MIT](LICENSE)
